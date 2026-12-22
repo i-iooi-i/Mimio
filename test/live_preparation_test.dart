@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:speakr_app/widgets/recording_orb.dart';
+import 'package:speakr_app/services/connection_settings.dart';
+import 'package:speakr_app/features/live/pending_recordings.dart';
 import 'package:speakr_app/widgets/speakr_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -70,8 +72,9 @@ void main() {
   Future<void> show(
     WidgetTester tester,
     TestRecorder recorder,
-    Size size,
-  ) async {
+    Size size, {
+    UploadHealth health = UploadHealth.ready,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -79,6 +82,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          uploadHealthProvider.overrideWith((_) async => health),
+          pendingRecordingsProvider.overrideWith((_) async => []),
           recordingControllerProvider.overrideWith((ref) => recorder),
           foldersProvider.overrideWith((ref) async => []),
           tagsProvider.overrideWith((ref) async => []),
@@ -111,6 +116,23 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('offline warning never blocks local recording', (tester) async {
+    final recorder = TestRecorder(const RecordingState());
+    await show(
+      tester,
+      recorder,
+      const Size(560, 640),
+      health: UploadHealth.offline,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('仍可本地录音'), findsOneWidget);
+    await tester.ensureVisible(find.byType(RecordingOrb));
+    await tester.tap(find.byType(RecordingOrb));
+    await tester.pump();
+    expect(recorder.starts, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'silent source configuration cannot start and narrow preparation has no overflow',
     (tester) async {

@@ -21,7 +21,7 @@ A Flutter client (Android, iOS, Windows desktop) for **Speakr**, a self-hosted a
 | Routing | `go_router` | [`lib/routing/router.dart`](lib/routing/router.dart). |
 | Secure storage | `flutter_secure_storage` | [`lib/services/credentials_store.dart`](lib/services/credentials_store.dart) — server URL + API token only. Never log either. |
 | Audio playback | `just_audio` | Auth-headered URL passed via `setUrl(url, headers: {...})`. |
-| Audio capture | `record` | Outputs AAC m4a in `getTemporaryDirectory()`; uploaded then deleted. |
+| Audio capture | `record` | Writes to app-local `pending-recordings`; keep failed uploads for manual recovery. Only clear after server acknowledgement or explicit discard. |
 | Markdown | `flutter_markdown_plus` | Summary tab. |
 | Fonts | Bundled static TTFs (Inter Tight, Source Serif 4, JetBrains Mono) | Assets under [`assets/fonts/`](assets/fonts/), registered per weight/style in `pubspec.yaml`. Nothing is fetched at runtime; `google_fonts` is **not** a dependency. |
 | Permissions | `permission_handler` | Mic only. |
@@ -115,5 +115,5 @@ flutter build apk --debug --target-platform android-arm64
 - Calendar event extraction (`/recordings/{id}/events`).
 - Offline cache / local DB.
 - Push notifications when a recording finishes processing (currently we re-poll on Library refresh).
-- Background uploads / resumable uploads.
+- Resumable chunk transfers. Desktop recordings already use a serial background upload queue.
 - iOS verification (needs a Mac in CI or locally).

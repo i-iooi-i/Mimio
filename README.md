@@ -28,7 +28,7 @@ Based on actual Mimio 0.3.40 screenshots. Personal account names, work-project l
 
 | | Version | What it contains |
 | --- | --- | --- |
-| Current source | **0.3.42** | Recorder capsule, theme consistency, server settings synchronization and credential privacy fixes |
+| Current source | **0.3.45** | Local recording recovery, background uploads, token checks and independent folder navigation |
 | Published Windows download | **[0.3.42](https://github.com/i-iooi-i/Mimio/releases/tag/mimio-v0.3.42)** | Microphone button and expanding recording halo; Actions-built with checksums and verified provenance |
 
 The features below describe the current source. A source update does not replace the downloadable release. Mimio currently validates **Windows x64**; Android/iOS code inherited from upstream is not a verified Mimio release.
@@ -56,6 +56,7 @@ Windows builds are currently unsigned. Keep a backup of the old application dire
 | --- | --- |
 | Server address and API token | OS secure storage; used to connect to your selected Speakr server |
 | Appearance, language and avatar URL | This device; the avatar is fetched from the image host you choose and does not update the Speakr profile |
+| Pending recordings | On Windows, `%LOCALAPPDATA%\Mimio\pending-recordings` holds the media and retry metadata. After Speakr confirms the upload, Mimio removes the queued copy. If an upload fails, open **Pending uploads** to save a copy or retry. |
 | Recordings submitted for processing, transcripts and AI results | Your Speakr server; processing may use providers configured by its administrator |
 | Automatic summary and folder defaults | Saved to Speakr through supported APIs, with read-back verification |
 

@@ -14,7 +14,21 @@ class AuthInterceptor extends Interceptor {
   ) async {
     // Custom authentication headers must not follow redirects to other hosts.
     options.followRedirects = false;
-    final c = await _creds.read();
+    final version = options.extra['connectionVersion'];
+    SpeakrCredentials? c;
+    try {
+      c = await _creds.read();
+    } catch (_) {
+      handler.reject(DioException(requestOptions: options));
+      return;
+    }
+    if (version != null &&
+        (c == null || version != _creds.connectionVersion.value)) {
+      handler.reject(
+        DioException(requestOptions: options, type: DioExceptionType.cancel),
+      );
+      return;
+    }
     if (c != null) {
       // Always rewrite the base URL — secure storage is the source of truth.
       // Default: /api/v1 (standard versioned endpoints).

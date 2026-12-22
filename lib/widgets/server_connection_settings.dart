@@ -12,13 +12,25 @@ import '../theme/colors.dart';
 import '../theme/typography.dart';
 
 final connectionVerifierProvider =
-    Provider<Future<void> Function(SpeakrCredentials)>(
+    Provider<Future<UploadHealth> Function(SpeakrCredentials)>(
       (ref) =>
           (credentials) => ConnectionSettings.verify(credentials),
     );
 
+final libraryVerifierProvider =
+    Provider<Future<UploadHealth> Function(SpeakrCredentials)>(
+      (ref) =>
+          (credentials) =>
+              ConnectionSettings.verify(credentials, requireLibraryRead: true),
+    );
+
 class ServerConnectionSettings extends ConsumerStatefulWidget {
-  const ServerConnectionSettings({super.key, required this.onSaved});
+  const ServerConnectionSettings({
+    super.key,
+    required this.onSaved,
+    this.recoverLibrary = false,
+  });
+  final bool recoverLibrary;
   final Future<void> Function() onSaved;
   @override
   ConsumerState<ServerConnectionSettings> createState() =>
@@ -33,6 +45,7 @@ class _ServerConnectionSettingsState
   bool _loaded = false, _busy = false;
   String? _message;
   bool _error = false;
+  UploadHealth? _tested;
   @override
   void initState() {
     super.initState();
@@ -86,6 +99,9 @@ class _ServerConnectionSettingsState
     try {
       final url = ConnectionSettings.normalizeUrl(_url.text);
       final supplied = _token.text.trim();
+      if (widget.recoverLibrary && supplied.isEmpty) {
+        throw const FormatException('Paste a new API token to reconnect.');
+      }
       if (supplied.isEmpty && url != _saved?.baseUrl) {
         throw const FormatException(
           'Enter an API token for the new server address.',
@@ -96,7 +112,15 @@ class _ServerConnectionSettingsState
         throw const FormatException('Server URL and API token are required.');
       }
       final draft = SpeakrCredentials(baseUrl: url, token: token);
-      await ref.read(connectionVerifierProvider)(draft);
+      final verify = ref.read(
+        widget.recoverLibrary
+            ? libraryVerifierProvider
+            : connectionVerifierProvider,
+      );
+      final checked = await verify(draft);
+      if (checked == UploadHealth.expired) {
+        throw const FormatException('API token expired');
+      }
       if (!mounted) return;
       if (save) {
         if (_recordingBusy) {
@@ -116,6 +140,7 @@ class _ServerConnectionSettingsState
       if (mounted) {
         setState(() {
           _error = false;
+          _tested = save ? null : checked;
           _message = save
               ? 'Connection settings saved.'
               : 'Connection verified. Changes have not been saved.';
@@ -158,7 +183,11 @@ class _ServerConnectionSettingsState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          tr('Connection settings are stored only on this device.'),
+          tr(
+            widget.recoverLibrary
+                ? 'Use a token with read access for the library and upload access for new recordings.'
+                : 'Connection settings are stored only on this device.',
+          ),
           style: SpeakrText.sans(size: 13, color: SpeakrColors.muted),
         ),
         const SizedBox(height: 20),
@@ -181,6 +210,8 @@ class _ServerConnectionSettingsState
           child: TextField(
             key: const Key('server-token'),
             controller: _token,
+            autofocus: widget.recoverLibrary,
+            onSubmitted: widget.recoverLibrary ? (_) => _submit(true) : null,
             enabled: _loaded && !_busy,
             obscureText: true,
             enableSuggestions: false,
@@ -190,18 +221,21 @@ class _ServerConnectionSettingsState
             textAlignVertical: TextAlignVertical.center,
             decoration: settingsInputDecoration(
               hintText: tr(
-                'Leave blank to keep the token for the unchanged address.',
+                widget.recoverLibrary
+                    ? 'Paste a new API token to reconnect.'
+                    : 'Leave blank to keep the token for the unchanged address.',
               ),
             ),
           ),
         ),
-        const SizedBox(height: 10),
-        Text(
-          tr(
-            'A new address requires its API token. Saving tests the connection first.',
+        if (!widget.recoverLibrary) const SizedBox(height: 10),
+        if (!widget.recoverLibrary)
+          Text(
+            tr(
+              'A new address requires its API token. Saving tests the connection first.',
+            ),
+            style: SpeakrText.sans(size: 12, color: SpeakrColors.muted),
           ),
-          style: SpeakrText.sans(size: 12, color: SpeakrColors.muted),
-        ),
         const SizedBox(height: 20),
         Wrap(
           spacing: 12,
@@ -211,22 +245,42 @@ class _ServerConnectionSettingsState
               onPressed: _loaded && !_busy ? () => _submit(true) : null,
               child: Text(tr(_busy ? 'Checking…' : 'Test and save')),
             ),
-            OutlinedButton(
-              onPressed: _loaded && !_busy ? () => _submit(false) : null,
-              child: Text(tr('Test connection')),
-            ),
-            TextButton(
-              onPressed: _loaded && !_busy
-                  ? () => setState(() {
-                      _url.text = _saved?.baseUrl ?? '';
-                      _token.clear();
-                      _message = null;
-                    })
-                  : null,
-              child: Text(tr('Reset changes')),
-            ),
+            if (!widget.recoverLibrary)
+              OutlinedButton(
+                onPressed: _loaded && !_busy ? () => _submit(false) : null,
+                child: Text(tr('Test connection')),
+              ),
+            if (widget.recoverLibrary)
+              TextButton(
+                onPressed: _busy ? null : () => Navigator.pop(context),
+                child: Text(tr('Cancel')),
+              )
+            else
+              TextButton(
+                onPressed: _loaded && !_busy
+                    ? () => setState(() {
+                        _url.text = _saved?.baseUrl ?? '';
+                        _token.clear();
+                        _message = null;
+                      })
+                    : null,
+                child: Text(tr('Reset changes')),
+              ),
           ],
         ),
+        if (_message != null && !_error && _tested != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              tr(_tested!.label),
+              style: SpeakrText.sans(
+                size: 13,
+                color: _tested == UploadHealth.ready
+                    ? SpeakrColors.ok
+                    : SpeakrColors.accent,
+              ),
+            ),
+          ),
         if (_message != null)
           Padding(
             padding: const EdgeInsets.only(top: 14),

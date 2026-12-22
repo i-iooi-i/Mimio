@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -32,6 +33,9 @@ class CredentialsStore {
 
   final FlutterSecureStorage _storage;
 
+  // Session-local only. In-flight transfers must not follow an account switch.
+  final connectionVersion = ValueNotifier<int>(0);
+
   Future<SpeakrCredentials?> read() async {
     final packed = await _storage.read(key: _kConnection);
     if (packed != null) {
@@ -47,9 +51,11 @@ class CredentialsStore {
 
   Future<void> write(SpeakrCredentials creds) async {
     await _storage.write(key: _kConnection, value: jsonEncode(creds.toJson()));
+    connectionVersion.value++;
   }
 
   Future<void> clear() async {
+    connectionVersion.value++;
     await _storage.delete(key: _kBaseUrl);
     await _storage.delete(key: _kToken);
     await _storage.delete(key: _kConnection);

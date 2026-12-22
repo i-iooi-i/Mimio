@@ -1,3 +1,4 @@
+import '../../features/library/library_load_error.dart';
 import '../widgets/library_search.dart';
 import '../../widgets/playback_button.dart';
 import 'package:speakr_app/theme/appearance.dart';
@@ -108,12 +109,29 @@ class _LibraryDesktopScreenState extends ConsumerState<LibraryDesktopScreen> {
             child: asyncItems.when(
               skipLoadingOnReload: true,
               loading: () => const _Loading(),
-              error: (e, _) => _ErrorView(
-                message: e.toString(),
+              error: (e, _) => LibraryLoadError(
+                error: e,
                 onRetry: () => ref.invalidate(libraryRecordingsProvider),
               ),
               data: (items) {
-                if (items.isEmpty) return const SizedBox.shrink();
+                if (items.isEmpty) {
+                  final message = filter.query != null
+                      ? 'No matching recordings'
+                      : filter.folderId != null
+                      ? 'No recordings in this folder'
+                      : filter.tagId != null
+                      ? 'No recordings with this tag'
+                      : 'No recordings yet';
+                  return Center(
+                    child: Text(
+                      tr(message),
+                      style: SpeakrText.sans(
+                        size: 14,
+                        color: SpeakrColors.muted,
+                      ),
+                    ),
+                  );
+                }
                 final sorted = _applySort(items, _sort);
                 return _view == _ViewMode.list
                     ? _ListView(items: sorted, folders: folders)
@@ -238,14 +256,12 @@ class _Header extends ConsumerWidget {
               if (folder == null && items.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
-                  items.isEmpty
-                      ? tr("No recordings yet")
-                      : tr("{0} {1} · {2}h {3}m of audio", [
-                          items.length,
-                          tr(items.length == 1 ? "recording" : "recordings"),
-                          hrs,
-                          mins,
-                        ]),
+                  tr("{0} {1} · {2}h {3}m of audio", [
+                    items.length,
+                    tr(items.length == 1 ? "recording" : "recordings"),
+                    hrs,
+                    mins,
+                  ]),
                   style: SpeakrText.sans(size: 13, color: SpeakrColors.muted),
                 ),
               ],
@@ -1264,37 +1280,6 @@ class _Loading extends StatelessWidget {
     AppearanceScope.watch(context);
     return Center(
       child: CircularProgressIndicator(color: SpeakrColors.ink, strokeWidth: 2),
-    );
-  }
-}
-
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.message, required this.onRetry});
-  final String message;
-  final VoidCallback onRetry;
-  @override
-  Widget build(BuildContext context) {
-    LanguageScope.watch(context);
-    AppearanceScope.watch(context);
-    return Padding(
-      padding: const EdgeInsets.all(40),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            tr("COULDN'T LOAD"),
-            style: SpeakrText.mono(
-              size: 10,
-              color: SpeakrColors.danger,
-              letterSpacing: 1.5,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(message, style: SpeakrText.sans(size: 14)),
-          const SizedBox(height: 16),
-          OutlinedButton(onPressed: onRetry, child: Text(tr("Retry"))),
-        ],
-      ),
     );
   }
 }

@@ -116,6 +116,10 @@ class SpeakrApi {
     List<int> tagIds = const [],
     int? folderId,
     DateTime? fileLastModified,
+    DateTime? meetingDate,
+    String? idempotencyKey,
+    CancelToken? cancelToken,
+    int? connectionVersion,
     String? notes,
     void Function(int sent, int total)? onProgress,
     Duration? sendTimeout,
@@ -129,6 +133,9 @@ class SpeakrApi {
       if (minSpeakers != null) 'min_speakers': minSpeakers,
       if (maxSpeakers != null) 'max_speakers': maxSpeakers,
       if (folderId != null) 'folder_id': folderId,
+      if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
+      if (meetingDate != null)
+        'meeting_date': meetingDate.toUtc().toIso8601String(),
       if (fileLastModified != null)
         'file_last_modified': fileLastModified.millisecondsSinceEpoch
             .toString(),
@@ -140,7 +147,14 @@ class SpeakrApi {
         '/recordings/upload',
         data: form,
         onSendProgress: onProgress,
-        options: sendTimeout == null ? null : Options(sendTimeout: sendTimeout),
+        cancelToken: cancelToken,
+        options: Options(
+          sendTimeout: sendTimeout,
+          extra: {
+            if (connectionVersion != null)
+              'connectionVersion': connectionVersion,
+          },
+        ),
       );
       return Recording.fromJson(_unwrap(res.data ?? {}, 'recording'));
     } on DioException catch (e) {

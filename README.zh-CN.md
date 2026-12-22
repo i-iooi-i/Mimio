@@ -28,7 +28,7 @@ Mimio 是基于 [Minutes for Speakr](https://github.com/Inrego/Minutes-for-Speak
 
 | | 版本 | 说明 |
 | --- | --- | --- |
-| 当前源码 | **0.3.42** | 胶囊录音条、主题统一、服务端设置同步与凭据隐私修复 |
+| 当前源码 | **0.3.45** | 本地录音恢复、后台上传队列、令牌检查与文件夹筛选修复 |
 | 已发布的 Windows 下载 | **[0.3.42](https://github.com/i-iooi-i/Mimio/releases/tag/mimio-v0.3.42)** | 麦克风录音按钮与厚色环扩散动效；自动构建并附带校验和及来源证明 |
 
 以下功能介绍以当前源码为准。推送源码不等于更新下载包。本分支目前验证的是 **Windows x64**；仓库保留上游 Android/iOS 代码，但没有将其作为已验证的 Mimio 移动端发布。
@@ -44,7 +44,7 @@ Mimio 是基于 [Minutes for Speakr](https://github.com/Inrego/Minutes-for-Speak
 ## 开始使用
 
 1. 准备可访问的 Speakr 服务，在服务端设置中创建 API 令牌，并赋予所需操作权限。
-2. 从本仓库 [Releases](https://github.com/i-iooi-i/Mimio/releases) 下载 Windows ZIP，核对 `SHA256SUMS.txt` 后完整解压，运行 `speakr_app.exe`。
+2. 从本仓库 [Releases](https://github.com/i-iooi-i/Mimio/releases) 下载 Windows ZIP，核对 `SHA256SUMS.txt` 后完整解压，运行 `Mimio.exe`。
 3. 填写服务器地址和 API 令牌。请使用最终服务地址，携带认证的 API 请求不会自动跟随跳转。
 4. 选择录音来源并开始录音。转录、摘要等能力取决于你的服务端配置。
 
@@ -56,6 +56,7 @@ Windows 程序目前未签名。升级前保留旧程序备份，不要只复制
 | --- | --- |
 | 服务器地址、API 令牌 | 系统安全存储，用于连接你选择的 Speakr 服务 |
 | 外观、语言、本地头像地址 | 当前设备；头像从你指定的图片服务加载，不修改 Speakr 账号头像 |
+| 待上传的录音 | Windows 默认将录音和重试信息保存在 `%LOCALAPPDATA%\Mimio\pending-recordings`。Speakr 确认接收后，Mimio 会清理队列副本。上传失败时可在「待上传」中另存副本或重试。 |
 | 提交处理的录音、转录和 AI 结果 | Speakr 服务端；处理可能使用管理员配置的外部服务 |
 | 自动摘要、文件夹默认设置 | 通过支持的 API 保存到 Speakr，并重新读取确认 |
 

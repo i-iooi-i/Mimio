@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../api/models.dart';
 import '../../features/library/library_controller.dart';
+import '../../features/live/recording_upload_queue.dart';
+import '../../features/live/pending_recordings.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/speakr_icons.dart';
@@ -32,6 +34,17 @@ class DesktopSidebar extends ConsumerWidget {
     final folders = ref.watch(foldersProvider).value ?? const <Folder>[];
     final tags = ref.watch(tagsProvider).value ?? const <Tag>[];
     final recs = ref.watch(libraryCountsRecordingsProvider).value;
+    final pendingCount =
+        ref.watch(pendingRecordingsProvider).value?.length ?? 0;
+    final uploading = ref.watch(
+      recordingUploadsProvider.select(
+        (entries) => entries.values.any((entry) => entry.busy),
+      ),
+    );
+    final uploadLabel = tr(uploading ? 'Uploading' : 'Pending uploads');
+    final uploadIcon = uploading
+        ? Icons.cloud_upload_outlined
+        : Icons.cloud_off_outlined;
     final totalCount = recs?.length;
     final highlightedCount = recs?.where((r) => r.isHighlighted).length;
     final processingCount =
@@ -85,13 +98,16 @@ class DesktopSidebar extends ConsumerWidget {
             const SizedBox(height: 12),
             IconButton(
               tooltip: tr('Start recording'),
-              icon: Icon(
-                Icons.mic_none_rounded,
-                color: SpeakrColors.accent,
-              ),
+              icon: Icon(Icons.mic_none_rounded, color: SpeakrColors.accent),
               style: navStyle(!onLibrary),
               onPressed: () => context.go('/live'),
             ),
+            if (pendingCount > 0)
+              IconButton(
+                tooltip: uploadLabel,
+                icon: Icon(uploadIcon, color: SpeakrColors.accent),
+                onPressed: () => context.go('/live'),
+              ),
             for (final entry in [
               ('all', 'All recordings', Icons.graphic_eq_rounded),
               ('highlighted', 'Highlighted', Icons.star_border_rounded),
@@ -109,9 +125,7 @@ class DesktopSidebar extends ConsumerWidget {
                         filter.tagId == null,
                   ),
                   icon: Icon(entry.$3, size: 19),
-                  onPressed: () => entry.$1 == 'all'
-                      ? _selectAll(ref, context)
-                      : _selectStatus(ref, context, entry.$1),
+                  onPressed: () => _selectStatus(ref, context, entry.$1),
                 ),
               ),
             const Spacer(),
@@ -155,11 +169,19 @@ class DesktopSidebar extends ConsumerWidget {
                       active: active == DesktopShellRoute.recording,
                       onTap: () => context.go('/live'),
                     ),
+                    if (pendingCount > 0)
+                      _NavItem(
+                        label: uploadLabel,
+                        icon: uploadIcon,
+                        count: pendingCount,
+                        active: false,
+                        onTap: () => context.go('/live'),
+                      ),
                     _NavItem(
                       label: tr("All recordings"),
                       count: totalCount,
                       active: onLibrary && noFilters,
-                      onTap: () => _selectAll(ref, context),
+                      onTap: () => _selectStatus(ref, context, 'all'),
                     ),
                     _NavItem(
                       label: tr("Highlighted"),
@@ -230,35 +252,26 @@ class DesktopSidebar extends ConsumerWidget {
     );
   }
 
-  void _selectAll(WidgetRef ref, BuildContext context) {
-    final n = ref.read(libraryFilterProvider.notifier);
-    n.setStatus('all');
-    n.setFolder(null);
-    n.setTag(null);
-    n.setQuery(null);
-    _goLibrary(context);
-  }
-
   void _selectStatus(WidgetRef ref, BuildContext context, String key) {
-    final n = ref.read(libraryFilterProvider.notifier);
-    n.setStatus(key);
-    n.setFolder(null);
-    n.setTag(null);
-    n.setQuery(null);
+    ref
+        .read(libraryFilterProvider.notifier)
+        .navigateTo(LibraryFilter(statusKey: key));
     _goLibrary(context);
   }
 
   void _selectFolder(WidgetRef ref, BuildContext context, int id) {
-    final n = ref.read(libraryFilterProvider.notifier);
-    final cur = ref.read(libraryFilterProvider).folderId;
-    n.setFolder(cur == id ? null : id);
+    final current = ref.read(libraryFilterProvider).folderId;
+    ref
+        .read(libraryFilterProvider.notifier)
+        .navigateTo(LibraryFilter(folderId: current == id ? null : id));
     _goLibrary(context);
   }
 
   void _selectTag(WidgetRef ref, BuildContext context, int id) {
-    final n = ref.read(libraryFilterProvider.notifier);
-    final cur = ref.read(libraryFilterProvider).tagId;
-    n.setTag(cur == id ? null : id);
+    final current = ref.read(libraryFilterProvider).tagId;
+    ref
+        .read(libraryFilterProvider.notifier)
+        .navigateTo(LibraryFilter(tagId: current == id ? null : id));
     _goLibrary(context);
   }
 

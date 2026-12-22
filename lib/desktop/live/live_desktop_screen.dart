@@ -16,12 +16,15 @@ import '../../features/library/library_controller.dart';
 import '../../features/live/live_controller.dart';
 import '../../features/live/recording_state.dart';
 import '../../features/live/widgets/discard_sheet.dart';
+import '../../features/live/widgets/pending_uploads.dart';
+import '../../features/live/recording_upload_queue.dart';
 import '../../services/audio/live_audio_recorder.dart' show CaptureWindow;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/speakr_icons.dart';
 import '../../widgets/recording_orb.dart';
 import '../../widgets/tag_chip.dart';
+import '../../widgets/upload_health_indicator.dart';
 import '../shell/desktop_shortcuts.dart';
 
 class LiveDesktopScreen extends ConsumerStatefulWidget {
@@ -82,6 +85,21 @@ class _LiveDesktopScreenState extends ConsumerState<LiveDesktopScreen> {
     LanguageScope.watch(context);
     AppearanceScope.watch(context);
     final state = ref.watch(recordingControllerProvider);
+    ref.listen(recordingUploadsProvider, (before, after) {
+      if (before == null || ModalRoute.of(context)?.isCurrent != true) return;
+      if (before.entries.any(
+        (e) => e.value.busy && !after.containsKey(e.key),
+      )) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(tr('Recording received by the server')),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    });
     final controller = ref.read(recordingControllerProvider.notifier);
     final canOpenMini =
         !kIsWeb && Platform.isWindows && state.started && !state.miniOpen;
@@ -123,6 +141,7 @@ class _LiveDesktopScreenState extends ConsumerState<LiveDesktopScreen> {
                               constraints: const BoxConstraints(maxWidth: 730),
                               child: Column(
                                 children: [
+                                  if (!state.uploading) const PendingUploads(),
                                   _RecordingIdentity(
                                     state: state,
                                     controller: controller,
@@ -194,7 +213,16 @@ class _TopBar extends StatelessWidget {
           ),
           style: SpeakrText.serif(size: 28, height: 1, weight: FontWeight.w400),
         ),
-        const Spacer(),
+        const SizedBox(width: 12),
+        if (!state.started && !state.uploading)
+          const Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: UploadHealthIndicator(),
+            ),
+          )
+        else
+          const Spacer(),
         if (onShowMini != null)
           IconButton(
             tooltip: tr('Mini window'),

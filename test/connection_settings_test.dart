@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:speakr_app/api/auth_interceptor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -27,6 +28,74 @@ class MemoryCredentials extends CredentialsStore {
 }
 
 void main() {
+  test('an obsolete queued request cannot follow the new account', () async {
+    final credentials = MemoryCredentials();
+    final dio = Dio();
+    addTearDown(dio.close);
+    var dispatched = false;
+    dio.interceptors.add(AuthInterceptor(credentials));
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          dispatched = true;
+          handler.resolve(Response(requestOptions: options, statusCode: 200));
+        },
+      ),
+    );
+    credentials.connectionVersion.value++;
+    await expectLater(
+      dio.post(
+        '/recordings/upload',
+        options: Options(extra: {'connectionVersion': 0}),
+      ),
+      throwsA(isA<DioException>()),
+    );
+    expect(dispatched, isFalse);
+  });
+  test(
+    'a valid token with only read scope cannot grant upload access',
+    () async {
+      final dio = Dio();
+      addTearDown(dio.close);
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            expect(options.uri.path, '/api/v1/tokens/current');
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'id': 1,
+                  'scopes': ['read'],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final status = await ConnectionSettings.verify(
+        MemoryCredentials().saved,
+        client: dio,
+      );
+      expect(status, UploadHealth.readOnly);
+    },
+  );
+
+  test(
+    'upload health distinguishes read-only, full, expiring and expired tokens',
+    () {
+      final now = DateTime.utc(2026, 1, 1);
+      UploadHealth status(List<String> scopes, [String? expiry]) =>
+          UploadHealth.fromToken({'scopes': scopes, 'expires_at': expiry}, now);
+      expect(status(['read', 'write']), UploadHealth.readOnly);
+      expect(status(['full']), UploadHealth.ready);
+      expect(status(['upload']), UploadHealth.ready);
+      expect(status(['upload'], '2026-01-08T00:00:00Z'), UploadHealth.expiring);
+      expect(status(['upload'], '2026-01-01T00:00:00Z'), UploadHealth.expired);
+      expect(status(['full'], 'unknown'), UploadHealth.unknown);
+    },
+  );
   test(
     'URL validation excludes embedded credentials, query and unsafe schemes',
     () {
@@ -112,6 +181,7 @@ void main() {
             connectionVerifierProvider.overrideWithValue((value) async {
               probes++;
               if (fail) throw const FormatException('failed');
+              return UploadHealth.ready;
             }),
           ],
           child: MaterialApp(
@@ -173,6 +243,7 @@ void main() {
           ),
           connectionVerifierProvider.overrideWithValue((value) async {
             probes++;
+            return UploadHealth.ready;
           }),
         ],
         child: MaterialApp(

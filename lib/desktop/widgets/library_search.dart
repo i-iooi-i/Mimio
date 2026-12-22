@@ -100,11 +100,12 @@ class _LibrarySearchState extends ConsumerState<LibrarySearch> {
               ),
               onChanged: (_) => setState(() {}),
               onSubmitted: (v) {
-                final n = ref.read(libraryFilterProvider.notifier);
-                n.setStatus('all');
-                n.setFolder(null);
-                n.setTag(null);
-                n.setQuery(v.trim());
+                final query = v.trim();
+                ref
+                    .read(libraryFilterProvider.notifier)
+                    .navigateTo(
+                      LibraryFilter(query: query.isEmpty ? null : query),
+                    );
                 if (GoRouterState.of(context).uri.path != '/library') {
                   context.go('/library');
                 }

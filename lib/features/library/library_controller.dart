@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../../api/models.dart';
 import '../../api/providers.dart';
+import '../../api/speakr_api.dart';
 import '../auto_upload/auto_upload_controller.dart';
 
 class LibraryFilter {
@@ -34,6 +35,10 @@ class LibraryFilter {
 class LibraryFilterNotifier extends StateNotifier<LibraryFilter> {
   LibraryFilterNotifier() : super(const LibraryFilter());
 
+  // Desktop navigation replaces the whole filter in one update. The compact
+  // filter sheet still uses individual setters to combine visible filters.
+  void navigateTo(LibraryFilter destination) => state = destination;
+
   void setStatus(String key) => state = state.copyWith(statusKey: key);
   void setTag(int? id) => state = state.copyWith(tagId: () => id);
   void setFolder(int? id) => state = state.copyWith(folderId: () => id);
@@ -47,6 +52,16 @@ final libraryFilterProvider =
     StateNotifierProvider<LibraryFilterNotifier, LibraryFilter>(
       (_) => LibraryFilterNotifier(),
     );
+
+// Repeating the same credentials cannot fix a rejected token. A manual
+// retry or saving new credentials will still refresh all library queries.
+Duration? _libraryRetry(int retryCount, Object error) {
+  if (error is SpeakrApiException &&
+      (error.statusCode == 401 || error.statusCode == 403)) {
+    return null;
+  }
+  return ProviderContainer.defaultRetry(retryCount, error);
+}
 
 /// Bumped by any code path that mutates the server-side recording set
 /// (uploads, deletions, scans). [libraryRecordingsProvider] watches this
@@ -85,15 +100,15 @@ final libraryRecordingsProvider = FutureProvider.autoDispose<RecordingPage>((
     );
   }
   return page;
-});
+}, retry: _libraryRetry);
 
 final tagsProvider = FutureProvider<List<Tag>>((ref) async {
   return ref.watch(speakrApiProvider).listTags();
-});
+}, retry: _libraryRetry);
 
 final foldersProvider = FutureProvider<List<Folder>>((ref) async {
   return ref.watch(speakrApiProvider).listFolders();
-});
+}, retry: _libraryRetry);
 
 /// One item in the merged Library list — either a server-side recording
 /// or a local file in the watched auto-upload folder that hasn't been

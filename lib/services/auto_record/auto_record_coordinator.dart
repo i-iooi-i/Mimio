@@ -309,11 +309,11 @@ class AutoRecordCoordinator {
   // ── Recording-state handler ───────────────────────────────────────────────
 
   void _onRecordingState(RecordingState state) {
-    final wasStarted = _recordingState.started;
+    final wasBusy = _recordingState.started || _recordingState.uploading;
     _recordingState = state;
     if (_autoSession && state.started && !state.uploading) {
       _meterSub ??= outputMeter.peaks.listen(_onPeak);
-    } else if (wasStarted && !state.started && !state.uploading) {
+    } else if (wasBusy && !state.started && !state.uploading) {
       // Session finished (or was cancelled). Clear auto-session state.
       _meterSub?.cancel();
       _meterSub = null;

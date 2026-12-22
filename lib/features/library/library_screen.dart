@@ -1,3 +1,4 @@
+import 'library_load_error.dart';
 import 'package:speakr_app/theme/appearance.dart';
 import 'package:speakr_app/l10n/strings.dart';
 
@@ -189,8 +190,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 child: asyncItems.when(
                   skipLoadingOnReload: true,
                   loading: () => const _Loading(),
-                  error: (e, _) => _ErrorView(
-                    message: e.toString(),
+                  error: (e, _) => LibraryLoadError(
+                    error: e,
                     onRetry: () => ref.invalidate(libraryRecordingsProvider),
                   ),
                   data: (items) =>
@@ -843,28 +844,6 @@ class _Empty extends StatelessWidget {
             color: SpeakrColors.ink2,
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.message, required this.onRetry});
-  final String message;
-  final VoidCallback onRetry;
-  @override
-  Widget build(BuildContext context) {
-    LanguageScope.watch(context);
-    AppearanceScope.watch(context);
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 60),
-      children: [
-        MonoEyebrow(tr("Couldn’t load")),
-        const SizedBox(height: 8),
-        Text(message, style: SpeakrText.sans(size: 14)),
-        const SizedBox(height: 16),
-        OutlinedButton(onPressed: onRetry, child: Text(tr("Retry"))),
       ],
     );
   }

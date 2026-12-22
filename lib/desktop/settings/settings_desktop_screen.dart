@@ -29,6 +29,7 @@ import '../../theme/tokens.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/speakr_icons.dart';
 import '../../widgets/server_connection_settings.dart';
+import '../../widgets/upload_health_indicator.dart';
 import '../shell/desktop_shortcuts.dart';
 
 enum _SettingsSection {
@@ -116,7 +117,7 @@ class _SettingsDesktopScreenState extends ConsumerState<SettingsDesktopScreen> {
           _SubSidebar(
             current: _section,
             onChange: (s) => setState(() => _section = s),
-            onBack: () => context.go('/library'),
+            onBack: () => context.canPop() ? context.pop() : context.go('/library'),
           ),
           VerticalDivider(width: 1, color: SpeakrColors.line),
           Expanded(
@@ -467,6 +468,8 @@ class _ServerSection extends StatelessWidget {
           'Edit the connection used by Mimio. This does not change the server itself.',
         ),
       ),
+      const UploadHealthIndicator(inSettings: true),
+      const SizedBox(height: 10),
       ServerConnectionSettings(onSaved: onSaved),
     ],
   );

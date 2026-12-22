@@ -16,6 +16,7 @@ import '../../widgets/mono_eyebrow.dart';
 import '../../widgets/speakr_icons.dart';
 import '../library/library_controller.dart';
 import 'live_controller.dart';
+import 'widgets/pending_uploads.dart';
 import 'widgets/discard_sheet.dart';
 import 'widgets/recording_widgets.dart';
 
@@ -39,7 +40,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     // Kick off recording on first mount, only if we haven't already
     // started (e.g. user pushed `/live` while recording was running).
     final state = ref.read(recordingControllerProvider);
-    if (!state.started && !state.uploading) {
+    if (!state.started && !state.uploading && state.error == null) {
       // Defer to next frame so the navigation transition is settled before
       // the mic permission prompt appears.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -101,6 +102,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
               onMinimize: _minimize,
               onShowMini: canOpenMini ? controller.openMini : null,
             ),
+            if (!state.started && !state.uploading)
+              const Flexible(
+                child: SingleChildScrollView(child: PendingUploads()),
+              ),
             const SizedBox(height: 4),
             LiveIndicator(paused: state.paused),
             const SizedBox(height: 18),
@@ -146,15 +151,21 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   setState(() => _folderPickerOpen = !_folderPickerOpen),
               onFolderChanged: controller.setFolder,
             ),
-            RecordingControls(
-              paused: state.paused,
-              busy: state.uploading,
-              onTogglePause: state.started ? controller.togglePause : null,
-              onStop: state.started ? controller.stopAndUpload : null,
-              onDiscard: state.started && !state.uploading
-                  ? _confirmDiscard
-                  : null,
-            ),
+            if (!state.started && !state.uploading && state.error != null)
+              FilledButton(
+                onPressed: controller.start,
+                child: Text(tr('Start recording')),
+              )
+            else
+              RecordingControls(
+                paused: state.paused,
+                busy: state.uploading,
+                onTogglePause: state.started ? controller.togglePause : null,
+                onStop: state.started ? controller.stopAndUpload : null,
+                onDiscard: state.started && !state.uploading
+                    ? _confirmDiscard
+                    : null,
+              ),
             const SizedBox(height: 28),
           ],
         ),

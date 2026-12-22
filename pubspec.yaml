@@ -1,7 +1,7 @@
 name: speakr_app
 description: "Mobile and desktop client for self-hosted Speakr."
 publish_to: "none"
-version: 0.3.42+48
+version: 0.3.45+51
 
 environment:
   sdk: ^3.11.0
@@ -19,6 +19,7 @@ dependencies:
   flutter_riverpod: ^3.3.1
 
   # Networking
+  crypto: ^3.0.7
   dio: ^5.9.2
 
   # Routing

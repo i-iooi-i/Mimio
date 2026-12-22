@@ -10,11 +10,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../api/models.dart';
 import '../../api/providers.dart';
+import '../../services/credentials_store.dart';
 import '../../services/audio/live_audio_recorder.dart';
 import '../../services/audio/live_audio_recorder_factory.dart';
 import '../../services/auto_record/auto_record_providers.dart';
@@ -23,6 +23,8 @@ import '../../routing/router.dart';
 import '../library/library_controller.dart';
 import 'mini/mini_ipc.dart';
 import 'mini/mini_window_native.dart';
+import 'pending_recordings.dart';
+import 'recording_upload_queue.dart';
 import 'recording_state.dart';
 
 /// Events the controller asks the live UI to act on (since notifiers can't
@@ -30,7 +32,15 @@ import 'recording_state.dart';
 enum RecordingNav { toLibrary, pop }
 
 class RecordingController extends StateNotifier<RecordingState> {
-  RecordingController(this._ref) : super(const RecordingState()) {
+  RecordingController(
+    this._ref, {
+    LiveAudioRecorder? recorder,
+    bool? backgroundUploads,
+  }) : _background = backgroundUploads ?? (!kIsWeb && Platform.isWindows),
+       _useMini = recorder == null && !kIsWeb && Platform.isWindows,
+       _recorder = recorder ?? LiveAudioRecorderFactory.createSync(),
+       super(const RecordingState()) {
+    if (recorder != null) return;
     _registerMainIpcHandler();
     if (!kIsWeb && Platform.isWindows) {
       MiniWindowNative.setMainRestoreHandler(hideMini);
@@ -57,7 +67,12 @@ class RecordingController extends StateNotifier<RecordingState> {
   }
 
   final Ref _ref;
-  LiveAudioRecorder _recorder = LiveAudioRecorderFactory.createSync();
+  final bool _background;
+  final bool _useMini;
+  int? _captureVersion;
+  LiveAudioRecorder _recorder;
+  File? _captureFile;
+  bool _starting = false;
   bool _recorderProbed = false;
   Timer? _ticker;
   WindowController? _miniController;
@@ -237,7 +252,30 @@ class RecordingController extends StateNotifier<RecordingState> {
     bool? videoEnabled,
     List<int>? videoPids,
   }) async {
-    if (state.started) return;
+    if (state.started || state.uploading || _starting) return;
+    _starting = true;
+    try {
+      await _start(
+        micEnabled: micEnabled,
+        systemMode: systemMode,
+        processSourceName: processSourceName,
+        processSourcePid: processSourcePid,
+        videoEnabled: videoEnabled,
+        videoPids: videoPids,
+      );
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _start({
+    bool? micEnabled,
+    SystemAudioMode? systemMode,
+    String? processSourceName,
+    int? processSourcePid,
+    bool? videoEnabled,
+    List<int>? videoPids,
+  }) async {
     state = state.copyWith(error: null);
 
     AutoRecordSettings? loadedSettings;
@@ -354,13 +392,16 @@ class RecordingController extends StateNotifier<RecordingState> {
       }
     }
 
-    final dir = await getTemporaryDirectory();
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final ext = videoWindow != null ? 'mp4' : 'm4a';
-    final path = '${dir.path}${Platform.pathSeparator}speakr_$ts.$ext';
     try {
+      final dir = await _ref.read(pendingDirectoryProvider.future);
+      _captureFile = PendingRecording.destination(dir, videoWindow != null);
+      _captureVersion = _ref
+          .read(credentialsStoreProvider)
+          .connectionVersion
+          .value;
+      _ref.read(activeCapturePathProvider.notifier).state = _captureFile!.path;
       await _recorder.start(
-        path: path,
+        path: _captureFile!.path,
         micEnabled: mic,
         systemMode: sysMode,
         processLoopbackPid: sysMode == SystemAudioMode.processOnly
@@ -376,12 +417,13 @@ class RecordingController extends StateNotifier<RecordingState> {
       });
       _subscribeAudioLevel();
       state = state.copyWith(started: true);
-      if (!kIsWeb && Platform.isWindows) {
+      if (_useMini) {
         await _openMiniWindow();
       }
     } catch (e) {
       state = state.copyWith(error: tr("Could not start recording: {0}", [e]));
       await _cleanupAfterFailure();
+      _ref.read(activeCapturePathProvider.notifier).state = null;
     }
   }
 
@@ -469,7 +511,7 @@ class RecordingController extends StateNotifier<RecordingState> {
   }
 
   Future<void> togglePause() async {
-    if (!state.started) return;
+    if (!state.started || state.uploading) return;
     try {
       if (state.paused) {
         await _recorder.resume();
@@ -614,67 +656,122 @@ class RecordingController extends StateNotifier<RecordingState> {
 
   Future<void> stopAndUpload() async {
     if (!state.started || state.uploading) return;
-    state = state.copyWith(uploading: true);
+    state = state.copyWith(uploading: true, error: null);
+    String? path;
     try {
-      final path = await _recorder.stop();
-      _ticker?.cancel();
-      _ticker = null;
-      _unsubscribeAudioLevel();
-      if (path == null) {
-        throw Exception(tr("Recorder returned no file path."));
-      }
-      final file = File(path);
-      final api = _ref.read(speakrApiProvider);
-
-      // Map active tag names → ids when known; otherwise upload still
-      // succeeds and the user can attach tags from Detail.
-      final tagsAsync = _ref.read(tagsProvider);
-      final knownTags = tagsAsync.value ?? const [];
-      final tagIds = <int>[
-        for (final name in state.activeTags)
-          for (final t in knownTags)
-            if (t.name.toLowerCase() == name.toLowerCase()) t.id,
-      ];
-
-      final stat = await file.stat();
-      final recording = await api.uploadRecording(
-        file: file,
-        minSpeakers: state.speakers,
-        maxSpeakers: state.speakers,
-        tagIds: tagIds,
-        folderId: state.folderId,
-        fileLastModified: stat.modified,
-        // ~0.7 GB per hour of video; the default 5 min would cut off
-        // all but short recordings on a slow uplink.
-        sendTimeout: state.videoRecording ? const Duration(hours: 2) : null,
-      );
-      final startedAt = _recordingStartedAt;
-      if (startedAt != null) {
-        try {
-          await api.updateRecording(recording.id, {
-            'meeting_date': startedAt.toUtc().toIso8601String(),
-          });
-        } catch (e) {
-          debugPrint('meeting_date PATCH failed for ${recording.id}: $e');
-        }
-      }
-      _ref.read(uploadKickProvider.notifier).state++;
-      try {
-        await file.delete();
-      } catch (_) {}
-
-      await _closeMiniWindow();
-      _resetSession();
-      _navController.add(RecordingNav.toLibrary);
-    } catch (e) {
-      state = state.copyWith(
-        uploading: false,
-        error: tr("Upload failed: {0}", [e]),
-      );
+      path = await _recorder.stop();
+    } catch (_) {
+      // A failed native stop can leave the encoder running.
     }
+    if (path == null) {
+      try {
+        if (await _recorder.isRecording()) {
+          state = state.copyWith(
+            uploading: false,
+            error: tr('Recorder failed to stop.'),
+          );
+          return;
+        }
+      } catch (_) {
+        state = state.copyWith(
+          uploading: false,
+          error: tr('Recorder failed to stop.'),
+        );
+        return;
+      }
+    }
+    _ticker?.cancel();
+    _ticker = null;
+    _unsubscribeAudioLevel();
+    state = state.copyWith(started: false, paused: false);
+    final fromMini = state.miniOpen;
+    await _closeMiniWindow();
+    if (fromMini) _ref.read(routerProvider).go('/live');
+
+    // Never attempt to upload a possibly unfinalized native capture.
+    if (path == null || _captureFile == null || path != _captureFile!.path) {
+      _finishUpload(
+        tr(
+          'Recording stopped without a confirmed file. Check local recordings.',
+        ),
+      );
+      return;
+    }
+    final file = File(path);
+    late final PendingRecording pending;
+    try {
+      final stat = await file.stat();
+      if (stat.size <= 0) {
+        _finishUpload(
+          tr(
+            'Recording stopped without a confirmed file. Check local recordings.',
+          ),
+        );
+        return;
+      }
+      final knownTags = _ref.read(tagsProvider).value ?? const <Tag>[];
+      final creds = await _ref.read(credentialsStoreProvider).read();
+      pending = PendingRecording(
+        file,
+        bytes: stat.size,
+        startedAt: _recordingStartedAt ?? stat.modified,
+        server:
+            creds == null ||
+                _captureVersion !=
+                    _ref.read(credentialsStoreProvider).connectionVersion.value
+            ? null
+            : serverFingerprint(creds.baseUrl),
+        speakers: state.speakers,
+        folderId: state.folderId,
+        tagIds: [
+          for (final name in state.activeTags)
+            for (final t in knownTags)
+              if (t.name.toLowerCase() == name.toLowerCase()) t.id,
+        ],
+      );
+      await pending.remember();
+    } catch (_) {
+      _finishUpload(
+        tr('Could not prepare the recording. Check local recordings.'),
+      );
+      return;
+    }
+    final result = _ref
+        .read(recordingUploadsProvider.notifier)
+        .enqueue(pending, version: _captureVersion);
+    if (_background) {
+      _finishUpload(null);
+      return;
+    }
+    await _finishForeground(result);
+  }
+
+  Future<void> retryUpload(PendingRecording pending) async {
+    final queue = _ref.read(recordingUploadsProvider.notifier);
+    if (_background) {
+      await queue.enqueue(pending);
+      return;
+    }
+    if (_starting || state.started || state.uploading) return;
+    state = state.copyWith(uploading: true, error: null);
+    await _finishForeground(queue.enqueue(pending));
+  }
+
+  Future<void> _finishForeground(Future<String?> result) async {
+    final message = await result;
+    if (!mounted) return;
+    _finishUpload(message == null ? null : tr(message));
+    if (message == null) _navController.add(RecordingNav.toLibrary);
+  }
+
+  void _finishUpload(String? error) {
+    _ref.invalidate(pendingRecordingsProvider);
+    _resetSession();
+    if (error != null) state = state.copyWith(error: error);
   }
 
   Future<void> cancel() async {
+    if (!state.started || state.uploading) return;
     _ticker?.cancel();
     _ticker = null;
     _unsubscribeAudioLevel();
@@ -804,6 +901,9 @@ class RecordingController extends StateNotifier<RecordingState> {
   }
 
   void _resetSession() {
+    _ref.read(activeCapturePathProvider.notifier).state = null;
+    _captureFile = null;
+    _captureVersion = null;
     _recordingStartedAt = null;
     state = RecordingState(
       // Preserve capability flags across sessions — they don't change
