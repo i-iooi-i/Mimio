@@ -29,7 +29,7 @@ Mimio 是基于 [Minutes for Speakr](https://github.com/Inrego/Minutes-for-Speak
 | | 版本 | 说明 |
 | --- | --- | --- |
 | 当前源码 | **0.3.46** | 本地录音恢复、后台上传队列、令牌检查与文件夹筛选修复 |
-| 已发布的 Windows 下载 | **[0.3.42](https://github.com/i-iooi-i/Mimio/releases/tag/mimio-v0.3.42)** | 麦克风录音按钮与厚色环扩散动效；自动构建并附带校验和及来源证明 |
+| 已发布的 Windows 下载 | **[0.3.46](https://github.com/i-iooi-i/Mimio/releases/tag/mimio-v0.3.46)** | Windows x64 绿色版，由 GitHub Actions 构建，附 SHA-256 校验和及构建来源证明 |
 
 以下功能介绍以当前源码为准。推送源码不等于更新下载包。本分支目前验证的是 **Windows x64**；仓库保留上游 Android/iOS 代码，但没有将其作为已验证的 Mimio 移动端发布。
 
